@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diabetes Risk Estimator</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; color: #1c2430; background: #f3f5f8; }
+  header { padding: 14px 24px 12px; background: #fff; border-bottom: 1px solid #d8dde5; }
+  h1 { margin: 0; font-size: 22px; }
+  h2 { margin: 0 0 12px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #5b6675; }
+  .small { font-size: 12.5px; color: #5b6675; margin-top: 6px; line-height: 1.45; }
+  button { font: inherit; font-size: 13px; margin-left: 6px; padding: 5px 12px; border: 1px solid #b9c1cd; border-radius: 5px; background: #fff; cursor: pointer; }
+  button:hover { background: #eef2f7; }
+  main { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; max-width: 1240px; margin: 0 auto; padding: 18px 24px 28px; }
+  section { background: #fff; border: 1px solid #d8dde5; border-radius: 8px; padding: 16px 18px; }
+
+  /* the questions */
+  #fields, #checks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; }
+  #fields label { font-size: 12.5px; color: #5b6675; }
+  #fields select, #fields input { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; font: inherit; color: #1c2430; border: 1px solid #b9c1cd; border-radius: 5px; background: #fff; }
+  #fields input:invalid { border-color: #c0504d; }
+  #checks { margin-top: 16px; font-size: 13.5px; }
+
+  /* the two risk numbers and the bars under them */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tile { border: 1px solid #d8dde5; border-radius: 8px; padding: 12px 14px; font-size: 13px; font-weight: 600; }
+  .tile .risk { font-size: 40px; font-weight: 700; line-height: 1.1; margin-top: 4px; }
+  .tile .times { font-size: 12.5px; font-weight: 400; color: #5b6675; margin-top: 2px; }
+  .lr { color: #3b6ea8; }
+  .gb { color: #c8741f; }
+  .scale { position: relative; height: 34px; margin: 16px 0 6px; background: #eef1f5; border-radius: 4px; }
+  .scale .bar { position: absolute; left: 0; height: 12px; border-radius: 3px; }
+  .scale .bar.lr { top: 4px; background: #3b6ea8; }
+  .scale .bar.gb { top: 18px; background: #d9822b; }
+  .scale .average { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #1c2430; }
+  .ticks { display: flex; justify-content: space-between; font-size: 11.5px; color: #5b6675; }
+
+  /* the list of answers that matter most */
+  h2.next { margin-top: 22px; }
+  #factors { width: 100%; border-collapse: collapse; }
+  #factors td { padding: 4px 0; font-size: 13.5px; }
+  #factors td + td { width: 50%; }
+  .track { position: relative; height: 12px; background: #eef1f5; border-radius: 3px; }
+  .track i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+  .track i.up { left: 50%; background: #c0504d; }
+  .track i.down { right: 50%; background: #3b6ea8; }
+  .track b { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #8791a0; }
+  #error { margin-top: 12px; padding: 6px 10px; border-radius: 5px; background: #fdf1e3; color: #8a4b08; font-size: 12.5px; }
+
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Diabetes Risk Estimator</h1>
+  <div class="small">Trained on the CDC's 2015 BRFSS health survey. A class project, not medical advice.</div>
+  <div class="small">Example people:
+    <button type="button" data-example="healthy">Healthy 30-year-old</button>
+    <button type="button" data-example="typical">Typical 60-year-old</button>
+    <button type="button" data-example="highrisk">High-risk 70-year-old</button>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Health survey answers</h2>
+    <div id="fields"></div>
+    <div id="checks"></div>
+  </section>
+
+  <section>
+    <h2>Predicted risk of prediabetes or diabetes</h2>
+    <div class="tiles">
+      <div class="tile lr">Logistic regression<div class="risk" id="lr-risk">&ndash;</div><div class="times" id="lr-times"></div></div>
+      <div class="tile gb">Gradient boosting<div class="risk" id="gb-risk">&ndash;</div><div class="times" id="gb-times"></div></div>
+    </div>
+    <div class="scale">
+      <div class="bar lr" id="lr-bar"></div>
+      <div class="bar gb" id="gb-bar"></div>
+      <div class="average" id="average-line"></div>
+    </div>
+    <div class="ticks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
+    <div class="small" id="average-note"></div>
+
+    <h2 class="next">What moves the logistic regression estimate most</h2>
+    <table id="factors"></table>
+    <div class="small">Each bar compares one answer with the average person in the data. Red raises the risk, blue lowers it. The six biggest are shown.</div>
+    <div id="error" hidden>No answer from the server. Start it with: python demo/app.py</div>
+  </section>
+</main>
+
+<script>
+// The survey stores every answer as a number. Each question is listed here with
+// its column name in the data and the label shown on the page.
+
+// Dropdowns: [column, label, number of the first choice, choices]
+const DROPDOWNS = [
+  ["Age", "Age group", 1, ["18-24", "25-29", "30-34", "35-39", "40-44", "45-49", "50-54", "55-59", "60-64", "65-69", "70-74", "75-79", "80 or older"]],
+  ["Sex", "Sex", 0, ["Female", "Male"]],
+  ["GenHlth", "General health", 1, ["Excellent", "Very good", "Good", "Fair", "Poor"]],
+  ["Education", "Education", 1, ["Never attended school", "Grades 1-8", "Grades 9-11", "High school graduate", "Some college", "College graduate"]],
+  ["Income", "Household income", 1, ["Less than $10k", "$10-15k", "$15-20k", "$20-25k", "$25-35k", "$35-50k", "$50-75k", "$75k or more"]],
+];
+
+// Number boxes: [column, label, smallest, largest]
+const NUMBERS = [
+  ["BMI", "BMI", 12, 98],
+  ["PhysHlth", "Days of poor physical health (last 30)", 0, 30],
+  ["MentHlth", "Days of poor mental health (last 30)", 0, 30],
+];
+
+// Yes/no questions: [column, label]. A checked box is sent as 1.
+const CHECKBOXES = [
+  ["HighBP", "High blood pressure"],
+  ["HighChol", "High cholesterol"],
+  ["CholCheck", "Cholesterol checked (last 5 years)"],
+  ["Smoker", "Smoked 100+ cigarettes ever"],
+  ["Stroke", "Ever had a stroke"],
+  ["HeartDiseaseorAttack", "Heart disease or heart attack"],
+  ["DiffWalk", "Difficulty walking or climbing stairs"],
+  ["PhysActivity", "Physically active (past 30 days)"],
+  ["Fruits", "Eats fruit daily"],
+  ["Veggies", "Eats vegetables daily"],
+  ["HvyAlcoholConsump", "Heavy drinker"],
+  ["AnyHealthcare", "Has health coverage"],
+  ["NoDocbcCost", "Skipped a doctor visit due to cost"],
+];
+
+const EXAMPLES = {
+  healthy: {
+    Age: 3, Sex: 0, GenHlth: 1, Education: 6, Income: 7, BMI: 22, PhysHlth: 0, MentHlth: 0,
+    HighBP: 0, HighChol: 0, CholCheck: 1, Smoker: 0, Stroke: 0, HeartDiseaseorAttack: 0, DiffWalk: 0,
+    PhysActivity: 1, Fruits: 1, Veggies: 1, HvyAlcoholConsump: 0, AnyHealthcare: 1, NoDocbcCost: 0,
+  },
+  typical: {
+    Age: 9, Sex: 1, GenHlth: 3, Education: 5, Income: 6, BMI: 28, PhysHlth: 3, MentHlth: 2,
+    HighBP: 1, HighChol: 1, CholCheck: 1, Smoker: 0, Stroke: 0, HeartDiseaseorAttack: 0, DiffWalk: 0,
+    PhysActivity: 1, Fruits: 1, Veggies: 1, HvyAlcoholConsump: 0, AnyHealthcare: 1, NoDocbcCost: 0,
+  },
+  highrisk: {
+    Age: 11, Sex: 0, GenHlth: 4, Education: 4, Income: 3, BMI: 38, PhysHlth: 15, MentHlth: 5,
+    HighBP: 1, HighChol: 1, CholCheck: 1, Smoker: 0, Stroke: 0, HeartDiseaseorAttack: 1, DiffWalk: 1,
+    PhysActivity: 0, Fruits: 0, Veggies: 1, HvyAlcoholConsump: 0, AnyHealthcare: 1, NoDocbcCost: 0,
+  },
+};
+
+// Build the form. Each input's id is its column name.
+const fields = document.getElementById("fields");
+const checks = document.getElementById("checks");
+const labels = {};
+
+for (const [column, label, first, choices] of DROPDOWNS) {
+  const options = choices.map((text, i) => `<option value="${first + i}">${text}</option>`).join("");
+  fields.insertAdjacentHTML("beforeend", `<label>${label}<select id="${column}">${options}</select></label>`);
+  labels[column] = label;
+}
+for (const [column, label, smallest, largest] of NUMBERS) {
+  fields.insertAdjacentHTML("beforeend", `<label>${label}<input type="number" id="${column}" min="${smallest}" max="${largest}" required></label>`);
+  labels[column] = label;
+}
+for (const [column, label] of CHECKBOXES) {
+  checks.insertAdjacentHTML("beforeend", `<label><input type="checkbox" id="${column}"> ${label}</label>`);
+  labels[column] = label;
+}
+
+function fillIn(example) {
+  for (const [column, value] of Object.entries(example)) {
+    const input = document.getElementById(column);
+    if (input.type === "checkbox") input.checked = value === 1;
+    else input.value = value;
+  }
+  update();
+}
+
+function readAnswers() {
+  const answers = {};
+  for (const column of Object.keys(labels)) {
+    const input = document.getElementById(column);
+    answers[column] = input.type === "checkbox" ? Number(input.checked) : Number(input.value);
+  }
+  return answers;
+}
+
+function percent(share) {
+  return (100 * share).toFixed(1) + "%";
+}
+
+function showRisk(model, risk, average) {
+  document.getElementById(model + "-risk").textContent = percent(risk);
+  document.getElementById(model + "-times").textContent = (risk / average).toFixed(1) + " times the average";
+  document.getElementById(model + "-bar").style.width = percent(risk);
+}
+
+// push holds one number per answer: above zero raises the risk, below zero lowers it.
+function showFactors(push) {
+  const biggest = Object.entries(push).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 6);
+  const longest = Math.abs(biggest[0][1]) || 1;
+  const rows = biggest.map(([column, amount]) => {
+    const width = 50 * Math.abs(amount) / longest;  // bars start in the middle, so the longest fills half
+    const side = amount > 0 ? "up" : "down";
+    return `<tr><td>${labels[column]}</td><td><div class="track"><i class="${side}" style="width: ${width}%"></i><b></b></div></td></tr>`;
+  });
+  document.getElementById("factors").innerHTML = rows.join("");
+}
+
+let newest = 0;  // counts requests, so a late reply to an older one is ignored
+
+async function update() {
+  if (document.querySelector("input:invalid")) return;  // a number box is empty or out of range
+  const mine = ++newest;
+  const error = document.getElementById("error");
+  try {
+    const reply = await fetch("predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(readAnswers()),
+    });
+    if (!reply.ok) throw new Error("the server answered " + reply.status);
+    const result = await reply.json();
+    if (mine !== newest) return;
+
+    showRisk("lr", result.lr, result.average);
+    showRisk("gb", result.gb, result.average);
+    showFactors(result.push);
+    document.getElementById("average-line").style.left = percent(result.average);
+    document.getElementById("average-note").textContent = "Black line: the average risk in the training data, " + percent(result.average) + ".";
+    error.hidden = true;
+  } catch {
+    error.hidden = false;
+  }
+}
+
+document.querySelector("main").addEventListener("input", update);
+for (const button of document.querySelectorAll("[data-example]")) {
+  button.addEventListener("click", () => fillIn(EXAMPLES[button.dataset.example]));
+}
+fillIn(EXAMPLES.typical);
+</script>
+</body>
+</html>

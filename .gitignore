@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+
+# made when the code runs
+demo/models.joblib
+notebooks/figures/
+notebooks/splits/
